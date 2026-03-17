@@ -106,6 +106,9 @@ HEALTH_HIGH_SPENDER_PENALTY: float = 20.0
 # Penalty applied for "moderate" spender type
 HEALTH_MODERATE_SPENDER_PENALTY: float = 10.0
 
+# Balance-based penalty: deducted when balance < 50% of monthly spend
+HEALTH_LOW_BALANCE_PENALTY: float = 10.0
+
 # ---------------------------------------------------------------------------
 # Suggestions
 # ---------------------------------------------------------------------------

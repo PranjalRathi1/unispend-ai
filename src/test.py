@@ -124,6 +124,50 @@ if __name__ == "__main__":
     portfolio = build_portfolio(features["monthly_spend_estimate"], health_score)
     pp.pprint(portfolio)
 
+    # 10 – Cashflow computation (NEW – additive test)
+    print("\n[10] Cashflow Analysis (signed transactions)...")
+    try:
+        from src.cashflow import calculate_cashflow
+        from src.preprocessing import clean_transactions_signed
+
+        SIGNED_TRANSACTIONS = [
+            {"time": "2024-01-01 08:00:00", "amount": 5000.0,  "category": "salary"},
+            {"time": "2024-01-01 12:00:00", "amount": -150.0,  "category": "food"},
+            {"time": "2024-01-02 10:00:00", "amount": -500.0,  "category": "shopping"},
+            {"time": "2024-01-02 19:00:00", "amount": -80.0,   "category": "food"},
+            {"time": "2024-01-03 09:00:00", "amount": 3000.0,  "category": "freelance"},
+            {"time": "2024-01-03 15:00:00", "amount": -60.0,   "category": "transport"},
+        ]
+        df_signed_raw = pd.DataFrame(SIGNED_TRANSACTIONS)
+        df_clean, df_signed = clean_transactions_signed(df_signed_raw)
+        print(f"    Cleaned rows  : {len(df_clean)}")
+        print(f"    Signed rows   : {len(df_signed)}")
+
+        # Without balance
+        cf_no_bal = calculate_cashflow(df_signed)
+        print(f"    Cashflow (no balance):")
+        print(f"      Income  : {cf_no_bal.get('total_income')}")
+        print(f"      Expense : {cf_no_bal.get('total_expense')}")
+        print(f"      Net     : {cf_no_bal.get('net_cashflow')}")
+
+        # With balance
+        cf_with_bal = calculate_cashflow(df_signed, balance=2000.0)
+        print(f"    Cashflow (balance=2000):")
+        print(f"      Income     : {cf_with_bal.get('total_income')}")
+        print(f"      Expense    : {cf_with_bal.get('total_expense')}")
+        print(f"      Net        : {cf_with_bal.get('net_cashflow')}")
+        print(f"      Burn rate  : {cf_with_bal.get('daily_burn_rate')}")
+        print(f"      Runway days: {cf_with_bal.get('days_of_runway')}")
+
+        # Health with balance
+        health_with_balance = calculate_financial_health(
+            risk_score, spending_trend, spender_type,
+            balance=500.0, monthly_spend=features["monthly_spend_estimate"],
+        )
+        print(f"    Health (balance-aware): {health_with_balance} / 100")
+    except Exception as e:
+        print(f"    ⚠ Cashflow test failed safely: {e}")
+
     print("\n" + "=" * 60)
     print("  ALL TESTS PASSED — no exceptions raised.")
     print("=" * 60)

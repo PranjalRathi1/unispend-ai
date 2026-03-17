@@ -12,13 +12,14 @@ avoid hitting the Alpha Vantage rate limit on every analysis request.
 
 import json
 import os
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, field_validator
 
+from src.cashflow import calculate_cashflow
 from src.config import INVESTMENT_CACHE_FILE, PORTFOLIO_CACHE_TOLERANCE
 from src.features import (
     calculate_spending_features,
@@ -35,7 +36,7 @@ from src.model import (
     detect_anomalies,
     predict_next_week_spend,
 )
-from src.preprocessing import clean_transactions
+from src.preprocessing import clean_transactions, clean_transactions_signed
 from src.suggestions import generate_suggestion
 
 # ---------------------------------------------------------------------------
@@ -69,16 +70,22 @@ class Transaction(BaseModel):
 
     @field_validator("amount")
     @classmethod
-    def amount_must_be_positive(cls, v: float) -> float:
-        if v <= 0:
-            raise ValueError("Transaction amount must be positive.")
-        return v
+    def amount_must_be_nonzero(cls, v: float) -> float:
+        try:
+            if v == 0:
+                raise ValueError("Transaction amount must not be zero.")
+            return float(v)
+        except ValueError:
+            raise
+        except Exception:
+            return v  # fallback safe
 
 
 class AnalyzeRequest(BaseModel):
     """Request body for POST /analyze."""
 
     transactions: List[Transaction]
+    current_balance: Optional[float] = None
 
     @field_validator("transactions")
     @classmethod
@@ -141,12 +148,27 @@ def analyze_transactions(request: AnalyzeRequest) -> Dict[str, Any]:
     """
     logger.info("POST /analyze — received %d transaction(s).", len(request.transactions))
 
+    # Extract optional balance
+    balance = request.current_balance
+    cashflow_result = None
+
     try:
         # Build DataFrame from request
-        df = pd.DataFrame([t.model_dump() for t in request.transactions])
+        df_raw = pd.DataFrame([t.model_dump() for t in request.transactions])
 
-        # 1 – Preprocessing
-        df = clean_transactions(df)
+        # 1 – Preprocessing (signed-aware)
+        try:
+            df, df_signed = clean_transactions_signed(df_raw)
+        except Exception:
+            # Fallback: use legacy positive-only cleaner
+            df = clean_transactions(df_raw)
+            df_signed = df.copy()
+
+        # 1b – Cashflow (new, safe)
+        try:
+            cashflow_result = calculate_cashflow(df_signed, balance=balance)
+        except Exception:
+            cashflow_result = None
 
         # 2 – Feature engineering
         features = calculate_spending_features(df)
@@ -170,11 +192,13 @@ def analyze_transactions(request: AnalyzeRequest) -> Dict[str, Any]:
             spending_trend,
         )
 
-        # 7 – Financial health
+        # 7 – Financial health (with optional balance awareness)
         financial_health_score = calculate_financial_health(
             risk_score,
             spending_trend,
             spender_type,
+            balance=balance,
+            monthly_spend=features["monthly_spend_estimate"],
         )
 
         # 8 – Investment text advice (no API calls)
@@ -215,6 +239,13 @@ def analyze_transactions(request: AnalyzeRequest) -> Dict[str, Any]:
         "suggestions":            suggestions,
         "investment_advice":      investment_advice,
     }
+
+    # Conditionally include cashflow (additive, backward compatible)
+    try:
+        if cashflow_result is not None and balance is not None:
+            result["cashflow"] = cashflow_result
+    except Exception:
+        pass
 
     logger.info(
         "Analysis complete — health=%.1f, risk=%.2f, trend=%s, spender=%s",

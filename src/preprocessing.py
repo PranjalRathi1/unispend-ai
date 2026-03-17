@@ -104,3 +104,48 @@ def clean_transactions(df: pd.DataFrame) -> pd.DataFrame:
 
     logger.info("Cleaning complete. Remaining rows: %d", len(df))
     return df
+
+
+def clean_transactions_signed(df: pd.DataFrame) -> tuple:
+    """
+    Return both a positive-only cleaned DataFrame AND a signed DataFrame.
+
+    The positive-only DataFrame is produced by the existing
+    ``clean_transactions()`` and is used by all legacy pipeline steps.
+    The signed DataFrame retains negative amounts (income rows) and is
+    used exclusively by the new cashflow module.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Raw transactions (may contain negative amounts for income).
+
+    Returns
+    -------
+    tuple[pd.DataFrame, pd.DataFrame]
+        ``(cleaned_positive_df, signed_df)``
+    """
+    try:
+        # Build the signed DataFrame (light cleaning, keep negatives)
+        df_signed = df.copy()
+        df_signed["amount"] = pd.to_numeric(df_signed["amount"], errors="coerce")
+        df_signed = df_signed.dropna(subset=["amount"])
+        df_signed = df_signed[df_signed["amount"] != 0]
+        df_signed["time"] = pd.to_datetime(df_signed["time"], errors="coerce")
+        df_signed = df_signed.dropna(subset=["time"])
+
+        # For the positive-only path, convert negatives to positives
+        # so existing clean_transactions works correctly
+        df_positive = df.copy()
+        df_positive["amount"] = pd.to_numeric(df_positive["amount"], errors="coerce")
+        df_positive["amount"] = df_positive["amount"].abs()
+        cleaned = clean_transactions(df_positive)
+    except Exception as exc:
+        logger.warning(
+            "clean_transactions_signed fallback: %s. Using standard cleaner.", exc
+        )
+        # Fallback: just run existing cleaner on the original data
+        cleaned = clean_transactions(df)
+        df_signed = cleaned.copy()
+
+    return cleaned, df_signed

@@ -5,8 +5,11 @@ Produces a single 0–100 score combining risk, spending trend,
 and spender type. Higher = healthier finances.
 """
 
+from typing import Optional
+
 from src.config import (
     HEALTH_HIGH_SPENDER_PENALTY,
+    HEALTH_LOW_BALANCE_PENALTY,
     HEALTH_MODERATE_SPENDER_PENALTY,
     HEALTH_RISK_MULTIPLIER,
     HEALTH_TREND_DECREASING_BONUS,
@@ -19,6 +22,8 @@ def calculate_financial_health(
     risk_score: float,
     spending_trend: str,
     spender_type: str,
+    balance: Optional[float] = None,
+    monthly_spend: Optional[float] = None,
 ) -> float:
     """
     Calculate a holistic financial health score between 0 and 100.
@@ -67,6 +72,18 @@ def calculate_financial_health(
     elif spender_type == "moderate":
         score -= HEALTH_MODERATE_SPENDER_PENALTY
         logger.info("Spender penalty: -10 (moderate spender)")
+
+    # --- Balance-based adjustment (additive, safe) ----------------------------
+    try:
+        if balance is not None and monthly_spend is not None and monthly_spend > 0:
+            if balance < monthly_spend * 0.5:
+                score -= HEALTH_LOW_BALANCE_PENALTY
+                logger.info(
+                    "Low-balance penalty: -%.1f (balance=%.2f, monthly_spend=%.2f)",
+                    HEALTH_LOW_BALANCE_PENALTY, balance, monthly_spend,
+                )
+    except Exception:
+        pass
 
     # --- Clamp to [0, 100] ---------------------------------------------------
     score = max(0.0, min(100.0, score))
