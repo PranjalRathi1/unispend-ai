@@ -134,3 +134,93 @@ def calculate_spending_heatmap(df: pd.DataFrame) -> Dict[int, float]:
     """
     heatmap = df.groupby("hour")["amount"].sum()
     return {int(h): round(float(v), 2) for h, v in heatmap.items()}
+
+
+# ---------------------------------------------------------------------------
+# Expense-only analytics (additive – safe, try/except wrapped)
+# ---------------------------------------------------------------------------
+
+def calculate_category_percentages_safe(df: pd.DataFrame) -> Dict[str, float]:
+    """
+    Compute category spending percentages from expense-only rows.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Signed transaction DataFrame. Negative amounts = expenses.
+
+    Returns
+    -------
+    dict
+        ``{category: percentage}`` rounded to 2 dp, or empty dict on error.
+    """
+    try:
+        expense_df = df[df["amount"] < 0]
+
+        if expense_df.empty:
+            return {}
+
+        category_spend = expense_df.groupby("category")["amount"].sum().abs()
+
+        total = category_spend.sum()
+        if total == 0:
+            return {}
+
+        percentages = (category_spend / total * 100).round(2).to_dict()
+        return percentages
+    except Exception:
+        return {}
+
+
+def calculate_spending_heatmap_safe(df: pd.DataFrame) -> Dict[int, float]:
+    """
+    Compute hour-wise spending totals from expense-only rows.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Signed transaction DataFrame with an ``hour`` column.
+
+    Returns
+    -------
+    dict
+        ``{hour: total_expense}`` or empty dict on error.
+    """
+    try:
+        if "hour" not in df.columns:
+            return {}
+
+        expense_df = df[df["amount"] < 0]
+
+        if expense_df.empty:
+            return {}
+
+        heatmap = expense_df.groupby("hour")["amount"].sum().abs()
+        return {int(h): round(float(v), 2) for h, v in heatmap.items()}
+    except Exception:
+        return {}
+
+
+def get_top_spending_category(df: pd.DataFrame):
+    """
+    Return the category with the highest total expense.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Signed transaction DataFrame. Negative amounts = expenses.
+
+    Returns
+    -------
+    str or None
+        Category name, or None if no expenses or on error.
+    """
+    try:
+        expense_df = df[df["amount"] < 0]
+        if expense_df.empty:
+            return None
+
+        category_spend = expense_df.groupby("category")["amount"].sum().abs()
+        return str(category_spend.idxmax())
+    except Exception:
+        return None

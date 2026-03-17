@@ -22,9 +22,12 @@ from pydantic import BaseModel, field_validator
 from src.cashflow import calculate_cashflow
 from src.config import INVESTMENT_CACHE_FILE, PORTFOLIO_CACHE_TOLERANCE
 from src.features import (
+    calculate_category_percentages_safe,
     calculate_spending_features,
     calculate_spending_heatmap,
+    calculate_spending_heatmap_safe,
     detect_spending_trend,
+    get_top_spending_category,
 )
 from src.financial_health import calculate_financial_health
 from src.investment_advice import generate_investment_advice
@@ -244,6 +247,23 @@ def analyze_transactions(request: AnalyzeRequest) -> Dict[str, Any]:
     try:
         if cashflow_result is not None and balance is not None:
             result["cashflow"] = cashflow_result
+    except Exception:
+        pass
+
+    # Expense-only analytics (additive, safe)
+    try:
+        category_percentages = calculate_category_percentages_safe(df_signed)
+        heatmap = calculate_spending_heatmap_safe(df_signed)
+        top_category = get_top_spending_category(df_signed)
+
+        if category_percentages:
+            result["category_percentages"] = category_percentages
+
+        if heatmap:
+            result["spending_heatmap"] = heatmap
+
+        if top_category:
+            result["top_spending_category"] = top_category
     except Exception:
         pass
 
